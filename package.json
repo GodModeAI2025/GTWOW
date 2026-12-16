@@ -1,0 +1,20 @@
+{
+  "dependencies": {
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "esbuild": "^0.27.7",
+    "playwright": "^1.61.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2"
+  },
+  "name": "kronhafen",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node build.cjs --dev && node smoke.cjs && node journey.cjs",
+    "format": "prettier --write src/*.js src/*.css *.cjs"
+  }
+}
