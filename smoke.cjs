@@ -27,7 +27,12 @@ const { chromium } = require("playwright"),
       await p.goto("file://" + path.resolve("preview.html"));
       await p.waitForFunction(() => window.test, {}, { timeout: 20000 });
     };
-    let press = (k) => p.keyboard.press(k),
+    const settled = () =>
+      p.waitForFunction(() => test.status().action === undefined, null, { timeout: 7500 });
+    let press = async (k) => {
+        await p.keyboard.press(k);
+        if (k === "e" || k === "r") await settled();
+      },
       status = () => p.evaluate(() => test.status()),
       state = () => p.evaluate(() => test.S),
       snap = async (s) => p.screenshot({ path: s + ".jpg", quality: 90 }),
@@ -164,6 +169,7 @@ const { chromium } = require("playwright"),
     await tele("race");
     await press("e");
     await opt();
+    await settled();
     await snap("race");
     for (let i = 0; i < 8; i++) {
       await tele("goal");

@@ -11,9 +11,18 @@ Der Link öffnet das Spiel direkt im Browser. Für die Offline-Version die Datei
 ### Erste Mission
 Gehe auf dem Goldmarkt mit W auf Mara unter dem gelben Ausrufezeichen zu und drücke E. Nimm den Auftrag an. Die gelbe Linie auf der Minikarte führt zum Zollwagen. Wenn du einer Patrouille entkommen willst, nutze den Rauch und reite um eine Ecke. Du kannst auch vor dem ersten Gespräch die ganze Stadt erkunden.
 
+### Auf der Flucht
+
+Geh zum Ausprobieren am Goldmarkt geradeaus an Mara vorbei. Rechts am Stand steht eine Marktkutsche. Geh neben den Kutscher und drücke **E**. Deine Figur zieht ihn vom Bock und steigt auf. Du kannst W schon während des Aufsteigens halten. Die erste Story-Mission verlangt die **Zollkutsche** am östlichen Ende der Straße.
+
+Lass vor der Kurve W los. Der Wagen rollt weiter und folgt dem Pferd auf einer engeren Spur. Drücke **R**, um abzubremsen und abzusteigen. Zu Fuß hältst du **F** oder die **rechte Maustaste**, um eine Wache im Blick zu behalten. Wenn die Raute golden wird, ist sie in Reichweite. Weiche mit **S** zurück und wirke mit **1** oder Linksklick einen Zauber.
+
 | Eingabe | Aktion |
 | --- | --- |
-| W A S D | Relativ zur Blickrichtung bewegen, reiten oder fahren |
+| W / S | Vorwärts laufen oder mit dem Blick nach vorn zurückweichen |
+| A / D | Nach links oder rechts laufen |
+| Rechte Maustaste oder F halten | Wache anvisieren, mit A/D seitlich ausweichen und beim Zurückweichen zaubern |
+| Im Sattel oder auf dem Wagen | W beschleunigt, A/D lenken, S bremst und setzt zurück. Die Leertaste bremst bis zum Stand. |
 | Shift / Leertaste | Sprinten / zu Fuß springen |
 | Maus ziehen / Pfeile | Kamera drehen |
 | Mausrad / C | Zoom / Kamera hinter die Figur setzen |
@@ -27,7 +36,7 @@ Gehe auf dem Goldmarkt mit W auf Mara unter dem gelben Ausrufezeichen zu und dr�
 | Enter / Ziffern | Erste Antwort / Antwort oder Rune auswählen |
 
 ### Touch
-Im Querformat links steuern, rechts die Szene ziehen. E, Sprung, Fähigkeiten und Menüs sind antippbar. Die Darstellung wurde in der Chrome-Emulation geprüft. Eine Abnahme auf Mobilgeräten steht aus.
+Im Querformat links steuern, rechts die Szene ziehen. Tippe auf das Fadenkreuz, um die Zielhilfe ein- und auszuschalten. Im Sattel und auf der Kutsche wird die Sprungtaste zur Bremse. Die Darstellung wurde in der Chrome-Emulation geprüft. Eine Abnahme auf Mobilgeräten steht aus.
 
 ### Speichern
 Der Spielstand liegt unter dem Schlüssel `kronhafen-raben-v1` im lokalen Speicher des Browsers, sofern dieser ihn bei lokalen Dateien zulässt. Browserprofile, private Fenster und ein verschobener Dateipfad können einen eigenen oder nur vorübergehenden Spielstand haben. Die Pause zeigt den Speicherstatus. Ein laufendes Rennen, der aktuelle Dialog und flüchtige Effekte werden beim Neuladen beendet. Mit „Neues Spiel“ und anschließender ausdrücklicher Bestätigung kannst du von vorne anfangen.
@@ -63,11 +72,14 @@ Die Tests setzen lokal installiertes Google Chrome voraus. Sie öffnen eigene te
 | Datei | Inhalt |
 | --- | --- |
 | src/game.js | Spielschleife, Kampagne, Aufträge, Eingaben, Verfolgung, Sound und Spielstand |
+| src/motion.js | Bewegungsrichtung, Beschleunigung, Bremsweg, Lenkung und Kollisionen des Gespanns |
+| src/boarding.js | Aufsteigen, Kutscher vom Bock ziehen, Absteigen und Übergänge zwischen den Bewegungen |
 | src/world.js | Stadt, Gebäude, Landschaft, Wetter und Kollisionen |
 | src/actors.js und src/skybeast.js | Animierte Figuren, Pferde, Wagen und Flugdrache |
 | src/art.js | Geometrie, Materialien, Texturen, Shader und Zusammenfassung starrer Oberflächen |
 | src/nav.js | Wegfindung, Stadtplan und Minikarte |
 | src/index.html und src/hud.css | Bedienelemente, Dialoge und Touch-Layout |
+| motion.cjs | Rückwärtslaufen, Anvisieren, Zaubern, Übernahme, Fahrverhalten und erneutes Aufsteigen |
 | smoke.cjs | Beide Coup-Varianten, drei Enden, Nebenaufträge, Festnahme und Neuladen. Überspringt Laufwege und beschleunigt ausgewählte Spielabschnitte. |
 | journey.cjs | Erste Mission und acht Renntore mit Tastatursteuerung ohne Positionssprünge |
 | release.cjs | Prüft die fertige HTML-Datei offline mit Desktop- und Touch-Eingaben |

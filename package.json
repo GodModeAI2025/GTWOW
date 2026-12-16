@@ -14,7 +14,7 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
-    "test": "node build.cjs --dev && node smoke.cjs && node journey.cjs",
+    "test": "node build.cjs --dev && node motion.cjs && node smoke.cjs && node journey.cjs",
     "format": "prettier --write src/*.js src/*.css *.cjs"
   }
 }

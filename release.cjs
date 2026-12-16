@@ -30,9 +30,7 @@ const { chromium } = require("playwright"),
       p.on("request", (req) => {
         if (req.url().startsWith("http")) network.push(req.url());
       });
-      await p.goto(
-        "file://" + path.resolve(process.argv[2] || "index.html"),
-      );
+      await p.goto("file://" + path.resolve(process.argv[2] || "index.html"));
       await p.locator("#load").waitFor({ state: "hidden", timeout: 12000 });
       await p.waitForTimeout(1000);
       assert.equal(await p.evaluate(() => typeof window.test), "undefined");
@@ -65,8 +63,63 @@ const { chromium } = require("playwright"),
         await p.locator("#quality").click();
         await p.locator("#quality").click();
         await p.keyboard.press("Escape");
+        await p.keyboard.down("w");
+        await p.waitForFunction(
+          () =>
+            document
+              .querySelector("#prompt")
+              ?.textContent.includes("Marktkutsche"),
+          null,
+          { timeout: 8500 },
+        );
+        await p.keyboard.up("w");
+        await p.keyboard.press("e");
+        await p.waitForSelector("#hud.boarding", {
+          state: "attached",
+          timeout: 2000,
+        });
+        await p.waitForFunction(
+          () =>
+            !document.querySelector("#hud.boarding") &&
+            document
+              .querySelector("#prompt")
+              ?.textContent.includes("Absteigen"),
+          null,
+          { timeout: 8500 },
+        );
+        await p.keyboard.press("r");
+        await p.waitForFunction(
+          () =>
+            document
+              .querySelector("#prompt")
+              ?.textContent.includes("Aufsteigen"),
+          null,
+          { timeout: 5000 },
+        );
+        await p.keyboard.down("f");
+        await p.keyboard.down("s");
+        await p.waitForTimeout(500);
+        await p.keyboard.press("1");
+        await p.waitForFunction(
+          () =>
+            Number(document.querySelector("#mana").textContent.split("/")[0]) <
+            100,
+          null,
+          { timeout: 2000 },
+        );
+        await p.keyboard.up("s");
+        await p.keyboard.up("f");
+        console.log("Market coach, dismount and spell on retreat passed");
       } else {
         await p.screenshot({ path: "touch.jpg", quality: 88 });
+        await p.locator("#target").tap();
+        await p.waitForSelector('#target[aria-pressed="true"]', {
+          timeout: 2000,
+        });
+        await p.locator("#target").tap();
+        await p.waitForSelector('#target[aria-pressed="false"]', {
+          timeout: 2000,
+        });
         await p.locator("#compass").tap();
         await p.locator("#exit").tap();
         await p.locator("#slot6").tap();

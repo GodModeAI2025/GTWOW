@@ -581,6 +581,7 @@ kbd {
 }
 #controls button,
 #act,
+#target,
 #hop {
   border-radius: 50%;
   border: 2px solid #d3a462;
@@ -863,6 +864,7 @@ hr {
   }
   #stick,
   #act,
+  #target,
   #hop {
     position: absolute;
     pointer-events: auto;
@@ -891,6 +893,16 @@ hr {
     right: 24px;
     width: 54px;
     height: 54px;
+  }
+  #target {
+    bottom: 138px;
+    right: 111px;
+    font-size: 30px;
+  }
+  #target[aria-pressed="true"] {
+    background: #754717;
+    color: #fff3a3;
+    border-color: #ffdb68;
   }
   #hop {
     bottom: 87px;
@@ -925,4 +937,45 @@ hr {
     font-size: 16px;
     width: 90vw;
   }
+}
+
+#aim {
+  width: 38px;
+  height: 38px;
+  position: absolute;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border: 2px solid currentColor;
+  filter: drop-shadow(0 1px 3px #371616);
+  clip-path: polygon(
+    0 0,
+    32% 0,
+    32% 9%,
+    68% 9%,
+    68% 0,
+    100% 0,
+    100% 32%,
+    91% 32%,
+    91% 68%,
+    100% 68%,
+    100% 100%,
+    68% 100%,
+    68% 91%,
+    32% 91%,
+    32% 100%,
+    0 100%,
+    0 68%,
+    9% 68%,
+    9% 32%,
+    0 32%
+  );
+}
+#hud {
+  transition: opacity 0.19s;
+}
+#hud.boarding {
+  opacity: 0;
+}
+#hud.boarding button,
+#hud.boarding #stick {
+  pointer-events: none;
 }

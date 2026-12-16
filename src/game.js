@@ -1,3 +1,5 @@
+import { run, drive, inertia, damp, follow, ease, local } from "./motion.js";
+import { board, seated } from "./boarding.js";
 import { wyvern } from "./skybeast.js";
 import { nav, clear, atlas, sketch } from "./nav.js";
 import {
@@ -194,7 +196,7 @@ function main() {
     escape = 0,
     hurt = 0,
     ride = null,
-    phase = 0,
+    motion = inertia(),
     jump = 0,
     dash = 0,
     stealth = 0,
@@ -204,8 +206,13 @@ function main() {
     started = false,
     saveAt = 0,
     cd = [0, 0, 0, 0],
-    stepAt = 0,
-    vel = 0,
+    action = null,
+    aimHeld = false,
+    focus = null,
+    lookUntil = 0,
+    braking = false,
+    feedback = 0,
+    landing = 0,
     walk = 0,
     stuck = 0;
   let job = null,
@@ -221,7 +228,7 @@ function main() {
     loot = [],
     fx = [];
   function persist() {
-    if (!persistent) return;
+    if (!persistent || action) return;
     try {
       localStorage.setItem(
         saveKey,
@@ -232,7 +239,7 @@ function main() {
           cam,
           hp: Math.max(1, S.hp),
           car: ride?.id ?? null,
-          cars: cars.map(({ x, z, a, owned, leg }) => ({ x, z, a, owned, leg })),
+          cars: cars.map(({ x, z, a, owned, leg, axle }) => ({ x, z, a, owned, leg, axle })),
           wanted,
         }),
       );
@@ -300,13 +307,13 @@ function main() {
     let id = cars.length,
       obj = horse(scene, wagon, color),
       data = S.cars?.[id] || {};
-    let v = { x, z, a, id, obj, wagon, label, owned: false, ...data };
+    let v = { x, z, a, id, obj, wagon, label, owned: false, phase: 0, travel: 0, axle: 0, ...data };
     cars.push(v);
     place(obj, v.x, v.z, v.a);
     return v;
   }
   let own = vehicle(3.92, 26, 2.24, false, 0xab5530, "Rost"),
-    tax = vehicle(39, 4, 0, true, 0x513237, "Zollkutsche"),
+    tax = vehicle(39, 4, pi, true, 0x513237, "Zollkutsche"),
     queen = vehicle(-84, -83, pi * 0.61, false, 0xffe6c6, "Königin"),
     spare = vehicle(44, 37, pi, false, 0x603429, "Fuchs");
   for (let [x, z, a, w] of [
@@ -321,7 +328,7 @@ function main() {
     [-63, 39, -pi / 2, 0],
   ])
     vehicle(x, z, a, !!w, pick([0x784132, 0x733727, 0x36303b]), w ? "Handelskutsche" : "Reitpferd");
-  if (S.car != null && cars[S.car]) ride = cars[S.car];
+
   const lanes = [
     [
       [-42, 0],
@@ -364,9 +371,22 @@ function main() {
     v.driver.shadow.visible = false;
     v.phase = i;
     v.spd = 3.45 + i * 0.58;
-    if (v.id === S.car) ride = v;
     return v;
   });
+  // Append to keep the vehicle IDs of existing saves stable.
+  vehicle(3.2, 14.4, Math.PI, true, 0x84472d, "Marktkutsche");
+  for (const v of cars) {
+    if (!v.wagon) continue;
+    if (!v.driver) v.driver = person(scene, "folk", v === tax ? 0x23488d : 0x9a4c26);
+    v.driver.root.scale.setScalar(0.96);
+  }
+  ride = cars[S.car] ?? null;
+  if (ride) {
+    P.turn = ride.a;
+    motion.axle = ride.axle || 0;
+    motion.gait = ride.phase;
+    motion.travel = ride.travel;
+  }
   function runCart(v, dt) {
     let [x, z] = v.route[v.leg],
       next = { x, z },
@@ -376,18 +396,19 @@ function main() {
       return;
     }
     v.a = turn(v.a, a, Math.min(dt * 5, 1));
-    let stopped = dist(v) < 3.18 && Math.abs(wrap(angle(v, P) - a)) < 1.6,
+    let stopped = dist(v) < 4.7 && Math.abs(wrap(angle(v, P) - a)) < 1.6,
       speed = stopped ? 0 : v.spd;
+    v.speed = damp(v.speed || 0, speed, stopped ? 9 : 4, dt);
+    speed = v.speed;
     v.x += sin(a) * speed * dt;
     v.z -= cos(a) * speed * dt;
-    v.phase += speed * dt;
+    v.travel += speed * dt;
+    v.phase += speed * dt * 1.65;
     v.driver.root.visible = v.obj.root.visible;
     if (!v.obj.root.visible) return;
     place(v.obj, v.x, v.z, v.a);
-    v.obj.pose(v.phase, speed);
-    place(v.driver, v.x - sin(v.a) * 2.12, v.z + cos(v.a) * 2.12, v.a);
-    v.driver.root.position.y = 0.99;
-    v.driver.pose(v.phase, speed, true);
+    v.obj.pose(v.phase, speed, { clock: t, travel: v.travel });
+    seated(v, v.driver, t, speed, { look: 0.22 * sin(t * 1.75) });
   }
   function contract() {
     let v = traffic.find((v) => v.id === S.contract);
@@ -453,6 +474,14 @@ function main() {
   }
   for (let i = 0; i < 7; i++) {
     let obj = person(scene, "guard");
+    obj.halo = group(obj.root, 0, 2.1, 0);
+    obj.halo.visible = false;
+    for (let i = 0; i < 3; i++) {
+      const a = (i * 2 * pi) / 3;
+      const star = group(obj.halo, 0.35 * sin(a), 0.058 * cos(a), 0.35 * cos(a));
+      for (let j = 0; j < 2; j++)
+        box(star, 0xffd26b, 0, 0, 0, 0.045, 0.18, 0.045, "lit").rotation.z = (j * pi) / 2;
+    }
     obj.root.visible = false;
     guards.push({ obj, x: 0, z: 0, stun: 0, active: false, phase: 0 });
   }
@@ -490,38 +519,106 @@ function main() {
     note("Wachen abgehängt  ·  +12 EP");
     tone("win");
   }
+  function resetMotion() {
+    motion = inertia();
+    walk = jump = dash = P.y = 0;
+    focus = null;
+    aimHeld = braking = false;
+  }
   function dismount() {
+    // Immediate return is reserved for dialogue/mission resets.
     if (!ride) return;
     let q = freeSpot(P, 1.64, 2.36);
     P.x = q.x;
     P.z = q.z;
     ride = null;
-    vel = 0;
-    tone("step");
+    resetMotion();
+  }
+  function climbDown() {
+    if (!ride || action) return;
+    if (Math.abs(motion.speed) > 2) {
+      braking = true;
+      return;
+    }
+    braking = false;
+    const act = board(ride, team[S.role], true, collide);
+    if (collide(act.landing.x, act.landing.z, 0.39)) return note("Hier ist zu wenig Platz zum Absteigen.");
+    action = act;
+    resetMotion();
   }
   function mount(v) {
-    if (ride) dismount();
+    if (action || ride === v) return;
+    if (ride) {
+      note("Steige zuerst mit R ab.");
+      return;
+    }
+    if (P.y > 0) return;
+    const act = board(v, team[S.role], false, collide);
+    action = act;
+    resetMotion();
+    v.speed = 0;
+    if (act.occupied) {
+      for (const f of crowd) if (dist(f, v) < 8) f.scared = 3.9;
+    }
+  }
+  function finishBoarding(act) {
+    const v = act.v;
+    action = null;
+    resetMotion();
+    if (act.leaving) {
+      ride = null;
+      Object.assign(P, act.landing, { turn: -team[S.role].root.rotation.y });
+      landing = 0.17;
+      lookUntil = t + 0.5;
+      persist();
+      return;
+    }
     ride = v;
-    vel = 0;
-    if (v.driver) v.driver.root.visible = false;
-    P.x = v.x;
-    P.z = v.z;
-    P.turn = v.a;
-    P.y = 0;
+    if (act.driver) v.fled = act.flee;
+    Object.assign(P, { x: v.x, z: v.z, turn: v.a });
+    motion.axle = v.axle;
+    motion.gait = v.phase;
+    motion.travel = v.travel;
     cam = v.a;
+    lookUntil = t;
     if (!v.owned && !(v === own && S.horse)) {
       v.owned = true;
       if (v !== queen || S.horseQuest !== 1) {
         S.bad++;
         heat(v === tax ? 2 : 1);
-        note(v.label + " gestohlen!  ·  Schüttle die Wache ab.");
+        note(
+          v.wagon
+            ? "„Haltet den Dieb! Das ist meine Kutsche!“"
+            : v.label + " gestohlen!  ·  Schüttle die Wache ab.",
+        );
       }
-    } else note("Im Sattel  ·  E zum Absteigen", 1.75);
+    } else if (!job) note(v.wagon ? "Auf dem Kutschbock" : "Im Sattel", 1.3);
     if (v === tax && S.stage === 1) advance(2);
     if (v.id === S.contract) custom = { id: "cargo", name: "Zurück zum Hehler" };
     persist();
   }
+  function boardBeat(kind, q) {
+    if (kind === "grab") {
+      play(236, 0.12, 0.08, "triangle", 0, 91);
+      play(580, 0.11, 0.027, "sine", 0.03, 270);
+    }
+    if (kind === "pull") {
+      play(159, 0.31, 0.06, "triangle", 0, 71);
+      play(310, 0.23, 0.041, "sine", 0.02, 120);
+    }
+    if (kind === "fall" || kind === "land") {
+      play(92, 0.29, 0.135, "triangle", 0, 34);
+      play(153, 0.18, 0.045, "triangle", 0.09, 45);
+      dust(q, 1.3);
+      feedback = 0.14;
+    }
+    if (kind === "board" || kind === "seat") {
+      play(129, 0.17, 0.075, "triangle", 0, 65);
+      play(486, 0.099, 0.022, "sine", 0.025, 352);
+    }
+  }
   function switchRole() {
+    if (action) return;
     if (S.stage < 1) return note("Sprich zuerst mit Mara am Goldmarkt.");
     S.role = 1 - S.role;
     note(S.role ? "Mara  ·  Flammenkreis und langer Rauch" : "Kael  ·  Kettenblitz und schneller Sprint");
@@ -530,7 +627,8 @@ function main() {
     persist();
   }
   function callHorse() {
-    if (ride) return dismount();
+    if (action) return;
+    if (ride) return climbDown();
     if (!S.horse)
       return note("Hol dir ein Pferd im Handel [B] oder am Stall. Fremde Pferde stiehlst du mit E.", 4);
     let q = freeSpot(P, 1.5, 2.8, 0.72);
@@ -549,6 +647,7 @@ function main() {
     fx.push({ g: bake(g, false), born: t, size, span: 0.57 });
   }
   function magic(i) {
+    if (action) return;
     if (cd[i] > 0) return;
     if (i === 3) {
       if (!S.pots) return note("Kaufe Tränke im Handel [B].");
@@ -579,12 +678,21 @@ function main() {
     cast = 0.34;
     let targets = [...guards.filter((g) => g.active && g.stun <= 0), ...(thief ? [thief] : [])]
       .filter((g) => dist(g) < (S.role ? 9 : 17) && clear(P, g))
-      .sort((a, b) => dist(a) - dist(b));
+      .sort((a, b) =>
+        a === focus
+          ? -1
+          : b === focus
+            ? 1
+            : dist(a) +
+              Math.abs(wrap(angle(P, a) - cam)) * 6 -
+              dist(b) -
+              Math.abs(wrap(angle(P, b) - cam)) * 6,
+      );
     let color = S.role ? 0xff7025 : 0x79ecff;
     if (!targets.length) {
       let end = pos(P.x + sin(cam) * 10, P.z - cos(cam) * 10);
       targets.push(end);
-      if (!thief) {
+      if (!thief && !wanted) {
         heat(1);
         S.bad++;
         note("Verbotene Magie! Die Wache ist alarmiert.");
@@ -592,18 +700,38 @@ function main() {
     }
     if (S.role) burst(P, color, 5);
     for (let g of targets.slice(0, S.role ? 8 : 2)) {
-      let b = group(scene),
-        prev = [P.x, 1.68 + (ride ? 1 : 0), P.z];
-      for (let j = 1; j <= 7; j++) {
-        let pt = [
-          mix(P.x, g.x, j / 7) + range(-0.15, 0.15),
-          mix(prev[1], 1, j / 7) + range(-0.25, 0.25),
-          mix(P.z, g.z, j / 7) + range(-0.17, 0.17),
-        ];
-        beam(b, color, ...prev, ...pt, 0.046, 0.048, 5, "lit");
-        prev = pt;
-      }
-      fx.push({ g: bake(b, false), born: t, span: 0.16 });
+      // Anchor the spell to the casting hand throughout a sidestep or retreat.
+      const arc = group(scene);
+      const segments = Array.from({ length: 10 }, () => cyl(arc, color, 0, 0, 0, 0.052, 0.044, 1, 6, "lit"));
+      const flash = glow(arc, 0, 0, 0, 1.35);
+      flash.material.color.setHex(color);
+      const up = new T.Vector3(0, 1, 0),
+        end = new T.Vector3(g.x, 1.44, g.z);
+      fx.push({
+        g: arc,
+        born: t,
+        span: 0.3,
+        update(u) {
+          const hand = team[S.role].elbows[1].localToWorld(new T.Vector3(0, -0.367, 0));
+          flash.position.copy(hand);
+          flash.material.opacity = 1 - u * u;
+          let prev = hand;
+          for (const [i, part] of segments.entries()) {
+            const q = (i + 1) / segments.length;
+            const point = hand.clone().lerp(end, q);
+            const flicker = sin(q * pi),
+              phase = i * 19 + Math.floor(u * 6) * 4;
+            point.x += flicker * 0.23 * sin(phase * 4.8);
+            point.y += flicker * (0.64 + 0.31 * cos(phase * 2.7));
+            point.z += flicker * 0.16 * cos(phase);
+            part.position.lerpVectors(prev, point, 0.5);
+            const radius = 0.052 * (1 - u * u);
+            part.scale.set(radius, prev.distanceTo(point) + 0.025, radius);
+            part.quaternion.setFromUnitVectors(up, point.clone().sub(prev).normalize());
+            prev = point;
+          }
+        },
+      });
       burst(g, color);
       if (g === thief) {
         recover();
@@ -643,8 +771,20 @@ function main() {
       let d = dist(g);
       let speed = stealth > 0 || g.stun > 0 || d < 1.38 ? 0 : seek(g, P, 4.2 + wanted * 0.38, dt);
       place(g.obj, g.x, g.z, g.rot || 0);
-      g.obj.root.rotation.z = g.stun > 0 ? 0.95 : 0;
-      g.obj.pose(g.phase, speed);
+      const stagger = ease(0, 0.16, 6.2 - g.stun) * ease(0, 0.52, g.stun);
+      const flinch = sin(pi * ease(0, 0.34, 6.2 - g.stun));
+      g.obj.pose(g.phase, speed, false, 0, false, {
+        clock: t,
+        duck: stagger,
+        alarm: flinch * 0.66,
+        pitch: 0.46 * flinch - 0.29 * stagger,
+        bank: stagger * (0.1 + 0.08 * sin(t * 4.1)),
+        look: stagger * 0.27 * sin(t * 3.2),
+      });
+      if (g.stun > 0) {
+        g.obj.halo.visible = true;
+        g.obj.halo.rotation.y = t * 3.9;
+      } else g.obj.halo.visible = false;
       if (g.stun <= 0 && stealth <= 0) {
         if (d < 14 + wanted && clear(g, P)) seen = true;
         if (d < 1.94 && hurt <= 0 && P.y < 0.8 && dash <= 0) {
@@ -664,6 +804,8 @@ function main() {
     } else if (t > hurt + 7) S.hp = Math.min(cap(), S.hp + dt * 1.6);
   }
   function arrest() {
+    action = null;
+    resetMotion();
     heat(0, true);
     let fine = Math.min(S.coins, 28);
     S.coins -= fine;
@@ -677,7 +819,7 @@ function main() {
     P.turn = cam = 0;
     if (S.stage === 2) {
       S.stage = 1;
-      Object.assign(tax, sites.coach, { a: 0, owned: false });
+      Object.assign(tax, sites.coach, { a: pi, owned: false, fled: null, axle: 0 });
     }
     persist();
     dialog(
@@ -718,8 +860,29 @@ function main() {
     boxOffice.visible = S.stage === 3;
     chestSeal.visible = S.stage === 5 && S.quiet;
     for (let v of cars) {
+      if (action?.v === v) continue;
+      if (v.fled) {
+        const f = v.fled;
+        f.age += dt;
+        const speed = Math.min(5.5, 1.3 + f.age * 5);
+        const d = shove(f, sin(f.a) * speed * dt, -cos(f.a) * speed * dt, 0.28);
+        if (d < 0.3 * dt) f.a += pi * 0.53;
+        f.phase += d * 2.35;
+        v.driver.root.visible = dist(f) < 45;
+        v.driver.shadow.visible = true;
+        place(v.driver, f.x, f.z, f.a);
+        v.driver.pose(f.phase, speed, false, 0, false, {
+          alarm: 0.48 * clamp(1 - f.age / 2.5, 0, 1),
+          look: 0.75 * sin(f.age * 3),
+          clock: t,
+        });
+        if (f.age > 10 && dist(f) > 28) {
+          v.driver.root.visible = false;
+          v.fled = null;
+        }
+      }
       if (v === ride) {
-        if (v.driver) v.driver.root.visible = false;
+        if (v.driver && !v.fled) v.driver.root.visible = false;
         continue;
       }
       v.obj.root.visible = dist(v) < 78;
@@ -727,107 +890,270 @@ function main() {
         runCart(v, dt);
         continue;
       }
-      if (v.driver) v.driver.root.visible = false;
+      if (v.driver && !v.fled) {
+        v.driver.root.visible = !v.owned && v.obj.root.visible;
+        if (v.driver.root.visible)
+          seated(v, v.driver, t, 0, {
+            look: dist(v) < 5 ? 0.72 * sin(angle(v, P) - v.a) : 0.25 * sin(t * 1.52),
+          });
+      }
       place(v.obj, v.x, v.z, v.a);
-      v.obj.pose(t, 0);
+      v.obj.pose(v.phase, 0, { clock: t + v.id, travel: v.travel, axle: v.axle, reins: v.owned ? 0 : 1 });
     }
   }
   let joystick = { x: 0, y: 0 };
+  function defend(dt) {
+    if (ride || action || (!aimHeld && !key("KeyF"))) {
+      focus = null;
+      return;
+    }
+    const available = (g) => g?.active && g.stun <= 0 && dist(g) < 24 && clear(P, g);
+    const rank = (g) => Math.abs(wrap(angle(P, g) - cam)) * 6 + dist(g);
+    if (!available(focus)) focus = guards.filter(available).sort((a, b) => rank(a) - rank(b))[0] || null;
+    if (focus) cam = follow(cam, angle(P, focus), 9, dt);
+  }
   function move(dt) {
-    let f = key("KeyW") - key("KeyS") + joystick.y,
-      side = key("KeyD") - key("KeyA") + joystick.x,
-      look = key("ArrowRight") - key("ArrowLeft");
-    if (look) {
-      cam += look * 2.23 * dt;
-    }
-    pitch = clamp(pitch + (key("ArrowDown") - key("ArrowUp")) * dt, -0.12, 0.87);
-    let v = Math.min(1, Math.hypot(f, side)),
-      sprint = key("ShiftLeft") || key("ShiftRight") || Math.hypot(joystick.x, joystick.y) > 0.82;
-    let max = ride ? (ride.wagon ? 12.4 : 15.5) * (S.shoe ? 1.2 : 1) : sprint ? (S.role ? 8.21 : 9.05) : 5.42;
-    let aim = cam + Math.atan2(side, f || 0.00001);
-    if (v > 0.01 || dash > 0) P.turn = turn(P.turn, aim, 1 - Math.exp(-dt * (ride ? 8.3 : 19)));
-    vel = mix(vel, dash > 0 ? 22 : max * v, 1 - Math.exp(-dt * (ride ? 6 : 14)));
-    let d = shove(P, sin(P.turn) * vel * dt, -cos(P.turn) * vel * dt, ride ? 0.68 : 0.39);
-    walk = d / dt;
-    if (v > 0.1 && walk < 0.1) {
-      stuck += dt;
-      if (stuck > 1.8) {
-        note("Wähle eine andere Richtung oder nutze „Zum Markt“ im Menü.", 2);
-        stuck = -4;
-      }
-    } else stuck = 0;
-    phase += d * (ride ? 1 : 1.99);
-    if (walk > 0.6 && t > stepAt) {
-      stepAt = t + (ride ? 0.192 : 0.322);
-      tone("step");
-    }
-    jump -= 18.8 * dt;
-    P.y = Math.max(0, P.y + jump * dt);
-    if (!P.y) jump = 0;
-    let active = team[S.role],
+    const active = team[S.role],
       pal = team[1 - S.role];
-    active.shadow.visible = !ride && !P.y;
-    active.root.visible = true;
-    place(active, P.x, P.z, P.turn);
-    active.root.position.y = P.y;
-    active.pose(phase + t * 0.32, walk, !!ride, cast, P.y > 0);
-    if (ride) {
-      let a = P.turn;
-      Object.assign(ride, { x: P.x, z: P.z, a });
-      ride.obj.root.visible = true;
-      place(ride.obj, P.x, P.z, a);
-      ride.obj.pose(phase, walk);
-      let offset = ride.wagon ? 2.16 : 0.02;
-      active.root.position.set(
-        P.x - sin(a) * offset,
-        ride.wagon ? 0.97 : 1.05 + Math.abs(sin(phase)) * 0.095,
-        P.z + cos(a) * offset,
-      );
+    if (action) {
+      const act = action,
+        v = act.v;
+      v.obj.root.visible = true;
+      place(v.obj, v.x, v.z, v.a);
+      const flinch = act.occupied ? sin(pi * ease(0.08, 0.98, act.elapsed - act.approach)) : 0;
+      v.obj.pose(v.phase, 0, {
+        clock: t,
+        travel: v.travel,
+        axle: v.axle,
+        startle: flinch,
+        reins: act.leaving
+          ? 1 - ease(0, 0.29, act.elapsed)
+          : Math.max(
+              act.occupied ? 1 - ease(0, 0.32, act.elapsed - act.approach) : 0,
+              ease(act.duration - 0.37, act.duration, act.elapsed),
+            ),
+      });
+      if (act.step(dt, t, boardBeat)) finishBoarding(act);
+    } else {
+      const look = key("ArrowRight") - key("ArrowLeft");
+      if (look) {
+        cam += look * 2.23 * dt;
+        lookUntil = t + 1.55;
+      }
+      pitch = clamp(pitch + (key("ArrowDown") - key("ArrowUp")) * dt, -0.12, 0.87);
+      const dead = (v) => (Math.abs(v) < 0.095 ? 0 : v);
+      const forward = clamp(key("KeyW") - key("KeyS") + dead(joystick.y), -1, 1);
+      const side = clamp(key("KeyD") - key("KeyA") + dead(joystick.x), -1, 1);
+      const sprint = key("ShiftLeft") || key("ShiftRight") || Math.hypot(joystick.x, joystick.y) > 0.82;
+      defend(dt);
+      const strafe = aimHeld || key("KeyF");
+      const prev = motion.gait;
+      const d = ride
+        ? drive(
+            P,
+            motion,
+            dt,
+            {
+              forward,
+              side,
+              brake: braking || key("Space") || touchBrake,
+              dash: dash > 0,
+              shoes: S.shoe,
+              wagon: ride.wagon,
+            },
+            collide,
+          )
+        : run(
+            P,
+            motion,
+            dt,
+            {
+              forward,
+              side,
+              sprint,
+              cam,
+              dash: dash > 0,
+              air: P.y > 0,
+              role: S.role,
+              focus: focus ? angle(P, focus) : strafe ? cam : null,
+            },
+            shove,
+          );
+      walk = d / dt;
+      if (Math.abs(forward) > 0.1 && walk < 0.1) {
+        stuck += dt;
+        if (stuck > 1.8) {
+          note(ride ? "Mit S zurücksetzen und neu einlenken." : "Wähle eine andere Richtung.", 2);
+          stuck = -4;
+        }
+      } else stuck = 0;
+      if (motion.impact > 4.5) {
+        feedback = 0.17;
+        play(130, 0.18, 0.088, "triangle", 0, 41);
+        dust(P, 1.2);
+      }
+      const beat = ride ? pi * 0.5 : pi;
+      if (walk > 0.6 && P.y <= 0 && Math.floor(prev / beat) !== Math.floor(motion.gait / beat)) {
+        const rhythm = Math.floor(motion.gait / beat);
+        const weight = clamp(walk / 9, 0.28, 1);
+        play((ride ? 127 : 84) + (rhythm % 2) * 16, 0.094, 0.055 * weight, "triangle", 0, 42);
+        if (ride) {
+          play(354 + (rhythm % 3) * 37, 0.072, 0.021, "triangle", 0.014, 123);
+          if (ride.wagon) play(88, 0.142, 0.037, "triangle", 0.075, 56);
+        }
+        if (walk > 6)
+          dust(
+            local({ x: P.x, z: P.z, a: P.turn }, 0.26 * (rhythm % 2 ? 1 : -1), ride ? 0.72 : 0.16),
+            weight * 0.51,
+          );
+      }
+      const wasAir = P.y > 0;
+      jump -= 18.8 * dt;
+      P.y = Math.max(0, P.y + jump * dt);
+      if (!P.y) jump = 0;
+      if (wasAir && !P.y) {
+        landing = 0.21;
+        boardBeat("land", P);
+      }
+      active.root.visible = true;
+      if (ride) {
+        Object.assign(ride, {
+          x: P.x,
+          z: P.z,
+          a: P.turn,
+          axle: motion.axle,
+          phase: motion.gait,
+          travel: motion.travel,
+        });
+        ride.obj.root.visible = true;
+        place(ride.obj, P.x, P.z, P.turn);
+        ride.obj.pose(motion.gait, walk, { ...motion, clock: t });
+        seated(
+          ride,
+          active,
+          t,
+          walk,
+          { bank: motion.bank * 0.69, pitch: -motion.pitch, look: motion.steering * 0.47 },
+          cast,
+        );
+        if (t > lookUntil && !pauseMouse) cam = follow(cam, P.turn, 3.8 + walk * 0.16, dt);
+        if (braking && Math.abs(motion.speed) < 0.35) climbDown();
+      } else {
+        place(active, P.x, P.z, P.turn);
+        active.root.position.y = P.y;
+        active.shadow.visible = !P.y;
+        active.pose(motion.gait, walk, false, cast, P.y > 0, {
+          clock: t,
+          duck: 0.6 * sin(pi * clamp(landing / 0.21, 0, 1)),
+          pitch: -motion.pitch,
+          bank: motion.bank,
+          look: clamp(motion.yaw * 0.052, -0.68, 0.68),
+          strafe: motion.strafe,
+          guarded: strafe || forward < -0.05,
+        });
+      }
     }
     pal.shadow.visible = true;
-    if (S.stage === 0) {
+    if (!S.stage) {
       place(pal, sites.mara.x, sites.mara.z, pi + 0.22);
-      pal.pose(t, 0);
+      pal.pose(t, 0, false, 0, false, {
+        look: dist(sites.mara) < 7 ? clamp(wrap(angle(sites.mara, P) - pi - 0.22), -0.85, 0.85) : 0,
+      });
     } else {
-      let D = dist(home);
+      const D = dist(home);
       if (D > 24) Object.assign(home, freeSpot(P, 4, 6));
-      let s = D > 3.1 ? seek(home, P, clamp((D - 2.9) * 3.1, 2.5, 17), dt) : 0;
+      const behind = ride?.wagon ? 6.6 : 3.1;
+      const covering = !ride && (aimHeld || key("KeyF"));
+      const flank = covering ? local({ x: P.x, z: P.z, a: cam }, -3.1, 1) : null;
+      const followFlank = flank && !collide(flank.x, flank.z, 0.4);
+      const target = followFlank ? flank : P;
+      const gap = followFlank ? dist(home, flank) - 0.6 : D - behind;
+      const speed = !action && gap > 0 ? seek(home, target, clamp((gap + 0.21) * 3.1, 2.5, 17), dt) : 0;
       place(pal, home.x, home.z, home.rot);
-      pal.pose(home.phase, s);
+      pal.pose(home.phase, speed, false, 0, false, { clock: t });
     }
   }
   function jumpUp() {
-    if (!P.y && !ride) jump = 6.45;
+    if (!P.y && !ride && !action) {
+      jump = 6.45;
+      play(65, 0.13, 0.04, "triangle", 0, 133);
+    }
   }
-  function cameraStep() {
-    let baseY = 1.36 + (ride ? 0.76 : 0) + P.y * 0.55,
-      length = ride ? 8.45 : 6.99;
-    if (ride?.wagon) length += 2.95;
-    let dz = cos(cam),
-      dx = -sin(cam),
-      d = length * zoom * Math.max(1, Math.min(1.25, 1.3 / camera.aspect));
-    let vert = Math.atan2(1.72, 6.99) + pitch - 0.091;
-    let radius = (d * cos(vert)) / 0.971,
-      up = (d * sin(vert)) / 0.971;
-    let a = 1;
-    for (let r = 0.33; r < radius; r += 0.165) {
-      if (collide(P.x + r * dx, P.z + r * dz, 0.17, baseY + (up * r) / radius)) {
-        a = Math.max(0.135, (r - 0.31) / radius);
+  const lens = { x: P.x, z: P.z, lift: 0, back: 6.99, angle: cam, tilt: 0, kick: 0, zoom: 1, arm: 1 };
+  function cameraStep(dt) {
+    const focusShot = action?.occupied;
+    const aiming = !ride && (aimHeld || key("KeyF")) && !action;
+    const speed = clamp(walk / (ride ? 14 : 9), 0, 1);
+    let pivot = P,
+      heading = cam,
+      lift = ride ? 0.76 : 0,
+      back = ride?.wagon ? 11.4 : ride ? 8.45 : aiming ? 5.84 : 6.99;
+    let tilt = ride?.wagon ? 0.135 : ride ? 0.072 : 0;
+    let goalFov = 54 + speed * speed * (ride ? 8 : 4) + (dash > 0 ? 5 : 0) - (aiming ? 5 : 0);
+    if (action) {
+      const { frame, side, elapsed, duration, origin } = action;
+      const arrive = ease(0, Math.min(0.62, duration * 0.43), elapsed);
+      const leave = ease(duration - 0.49, duration, elapsed);
+      const q = team[S.role].root.position;
+      pivot = { x: mix(q.x, origin.x, 0.65 * arrive), z: mix(q.z, origin.z, 0.65 * arrive) };
+      if (focusShot) {
+        // A three-quarter view on the boarding side, clear of the horse and rear cargo.
+        const view = frame.a - side * (0.94 + 0.91 * ease(0.13, 0.84, elapsed - action.approach));
+        heading = view + wrap(frame.a - view) * leave;
+        back = 5.75 + 1.75 * leave;
+        lift = 0.18;
+        tilt = 0.12;
+        goalFov = 48.5;
+      } else {
+        heading = cam + wrap(frame.a - cam) * arrive * 0.72;
+        back = 6.42;
+        lift = 0.34;
+        tilt = 0.09;
+      }
+    } else if (aiming) {
+      pivot = local({ x: P.x, z: P.z, a: cam }, 0.79, 0);
+    }
+    const lag = action ? 9 : ride ? 8 : 13;
+    lens.x = damp(lens.x, pivot.x, lag, dt);
+    lens.z = damp(lens.z, pivot.z, lag, dt);
+    if (dist(lens, pivot) > 11) {
+      lens.x = pivot.x;
+      lens.z = pivot.z;
+    }
+    lens.back = damp(lens.back, back, 6.6, dt);
+    lens.lift = damp(lens.lift, lift, 8.4, dt);
+    lens.angle = follow(lens.angle, heading, action ? 7.3 : aiming ? 19 : ride ? 9.5 : 23, dt);
+    lens.tilt = damp(lens.tilt, tilt, 7.1, dt);
+    lens.zoom = damp(lens.zoom, focusShot ? 1 : zoom, 11, dt);
+    lens.kick = damp(lens.kick, motion.bank * 0.061, 7.8, dt);
+    const yaw = lens.angle;
+    const y =
+      1.36 + lens.lift + P.y * 0.55 - 0.08 * clamp(landing / 0.21, 0, 1) + sin(t * 82) * feedback * 0.18;
+    const mag = lens.back * lens.zoom * clamp(1.3 / camera.aspect, 1, 1.39);
+    const vertical = focusShot ? 0.255 : Math.atan2(1.72, 6.99) + pitch - 0.091;
+    const radius = (mag * cos(vertical)) / 0.971,
+      up = (mag * sin(vertical)) / 0.971,
+      dx = -sin(yaw),
+      dz = cos(yaw);
+    let arm = 1;
+    for (let r = 0.33; r < radius; r += 0.165)
+      if (collide(lens.x + dx * r, lens.z + dz * r, 0.17, y + (up * r) / radius)) {
+        arm = Math.max(0.135, (r - 0.31) / radius);
         break;
       }
-    }
-    camera.position.set(
-      P.x + dx * radius * a,
-      baseY + up * a + Math.max(0, 1 - a) * 0.86,
-      P.z + dz * radius * a,
-    );
+    lens.arm = Math.min(arm, damp(lens.arm, arm, 6.7, dt));
+    const a = lens.arm;
+    camera.position.set(lens.x + dx * radius * a, y + up * a + (1 - a) * 0.86, lens.z + dz * radius * a);
     camera.rotation.order = "YXZ";
-    camera.rotation.set(-pitch - (ride?.wagon ? 0.135 : ride ? 0.072 : 0) - (1 - a) * 0.33, -cam, 0);
+    camera.rotation.set(-(focusShot ? 0.091 : pitch) - lens.tilt - (1 - a) * 0.33, -yaw, lens.kick);
+    camera.fov = damp(camera.fov, goalFov, 6.3, dt);
+    camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    team[S.role].root.visible = a > 0.23;
+    team[S.role].root.visible = !!action || a > 0.23;
     sun.position.set(P.x + 26, 70, P.z + 41);
     sun.target.position.set(P.x, 0, P.z - 7);
   }
+
   const chapters = [
     "Ein leichter Fang",
     "Die rote Kutsche",
@@ -1088,7 +1414,7 @@ function main() {
       8,
       "Fenn · Rennmeister",
       "Das Brückenrennen",
-      `Acht Tore. 64 Sekunden. Durch die Altstadt, über den Kanal und zurück. Du bekommst ein Rennpferd. Die Uhr startet mit deiner Zusage. ${S.best ? "Dein Rekord liegt bei " + S.best + " s." : ""}`,
+      `Acht Tore. 64 Sekunden. Durch die Altstadt, über den Kanal und zurück. Du bekommst ein Rennpferd. Die Uhr startet, sobald du im Sattel sitzt. ${S.best ? "Dein Rekord liegt bei " + S.best + " s." : ""}`,
       [
         [
           "Rennen starten",
@@ -1305,6 +1631,8 @@ function main() {
       v.z = v.route[0][1];
       v.owned = false;
     } else Object.assign(v, freeSpot(sites.office, 5, 28), { owned: false });
+    v.fled = null;
+    v.axle = 0;
     if (v.id === S.contract) {
       S.contract = null;
       S.deliveries++;
@@ -1322,7 +1650,7 @@ function main() {
     eventAt = t + 84;
   }
   function events(dt) {
-    if (job) {
+    if (job && !(action?.v === spare && !action.leaving)) {
       job.left -= dt;
       if (dist(checkpoints[job.i]) < 5.64) {
         job.i++;
@@ -1370,6 +1698,7 @@ function main() {
     }
   }
   function list() {
+    if (action || braking) return [];
     let a = [];
     function add(q, str, cb, r = 3.45) {
       if (q && dist(q) < r) a.push({ str, cb });
@@ -1422,15 +1751,15 @@ function main() {
           2.8,
         );
     if (!ride)
-      for (let v of traffic)
-        if (!v.owned)
+      for (let v of cars)
+        if (v.driver && !v.owned)
           add(
             pos(v.x - sin(v.a) * 2.12, v.z + cos(v.a) * 2.12),
-            v.label + " übernehmen",
+            "Kutscher vom Bock ziehen · " + v.label,
             () => mount(v),
             3.7,
           );
-    if (ride) a.push({ str: "Absteigen", cb: dismount });
+    if (ride) a.push({ str: "Absteigen", cb: climbDown });
     else
       for (let v of cars.slice().sort((x, y) => dist(x) - dist(y)))
         add(v, v.owned || (v === own && S.horse) ? "Aufsteigen" : v.label + " stehlen", () => mount(v), 3.12);
@@ -1458,6 +1787,7 @@ function main() {
     return a;
   }
   function interact() {
+    if (action || braking) return;
     let a = list();
     if (!a.length) {
       note("Geh näher an eine Person, ein Pferd oder eine Truhe heran.", 2);
@@ -1479,6 +1809,7 @@ function main() {
   }
   function show(id, html, options = [], wide = false) {
     panel = id;
+    aimHeld = touchBrake = false;
     pauseMouse = null;
     $("veil").hidden = false;
     $("panel").className = wide ? "wide" : "";
@@ -1521,6 +1852,8 @@ function main() {
         [
           "Zum Markt zurückkehren",
           () => {
+            action = null;
+            resetMotion();
             dismount();
             P.x = 0;
             P.z = 34;
@@ -1581,13 +1914,15 @@ function main() {
     show(
       "help",
       `<h4>Kronhafen</h4><h2>Steuerung</h2>
- <div class="record"><b>W A S D</b> bewegen · <b>Shift</b> sprinten · <b>Leertaste</b> springen</div>
+ <div class="record"><b>W A S D</b> bewegen · <b>S</b> rückwärts · <b>Shift</b> sprinten · <b>Leertaste</b> springen</div>
+ <div class="record"><b>Rechte Maustaste oder F halten</b> Wache anvisieren. Mit A/D seitlich ausweichen, mit S zurückweichen und dabei mit 1 oder Linksklick zaubern. Eine goldene Markierung zeigt die Zauberreichweite an.</div>
+ <div class="record"><b>Im Sattel und auf dem Wagen</b> Mit W beschleunigen, A/D lenken, S bremsen und zurücksetzen. Die Leertaste bremst bis zum Stand.</div>
  <div class="record"><b>Maus ziehen / Pfeile</b> Kamera drehen · <b>Mausrad</b> zoomen · <b>C</b> Blick ausrichten</div>
  <div class="record"><b>E</b> sprechen, stehlen, aufsteigen oder absteigen · <b>R</b> eigenes Pferd rufen oder absteigen · <b>Q</b> Figur wechseln</div>
  <div class="record"><b>1 / Linksklick</b> Zauber · <b>2</b> Spurt · <b>3</b> Rauch · <b>4</b> Trank</div>
  <div class="record"><b>M</b> Stadtplan und Wegpunkt · <b>J</b> Auftragsbuch · <b>B</b> Handel · <b>T</b> Ton · <b>Esc</b> Pause</div>
  <div class="record"><b>Auf der Flucht</b> Geh außer Sicht, bis die Sterne erlöschen. Rauch tarnt dich kurz. Magie betäubt Wachen und Diebe.</div>
- <p class="small">Auf Touchscreens links steuern, rechts die Kamera ziehen. Tippe auf die Aktionsleiste oder das Porträt. Im Dialog bestätigt Enter die erste Antwort.</p>`,
+ <p class="small">Auf Touchscreens links steuern, rechts die Kamera ziehen. Tippe zum Anvisieren auf das Fadenkreuz. Im Dialog bestätigt Enter die erste Antwort.</p>`,
       [["Weiterspielen", close]],
     );
   }
@@ -1826,7 +2161,18 @@ function main() {
   $("compass").onclick = openMap;
   $("prompt").onclick = interact;
   $("act").onclick = interact;
+  let touchBrake = false;
+  $("target").onclick = () => {
+    if (!ride && !action) aimHeld = !aimHeld;
+  };
   $("hop").onclick = jumpUp;
+  $("hop").onpointerdown = (e) => {
+    if (ride) {
+      touchBrake = true;
+      e.target.setPointerCapture(e.pointerId);
+    }
+  };
+  $("hop").onpointerup = $("hop").onpointercancel = () => (touchBrake = false);
   sound(true);
   $("sound").onclick = sound;
   let pauseMouse = null;
@@ -1838,6 +2184,7 @@ function main() {
   view.onpointerdown = (e) => {
     if (panel) return;
     view.setPointerCapture(e.pointerId);
+    if (e.button === 2) aimHeld = true;
     pauseMouse = { x: e.clientX, y: e.clientY, id: e.pointerId, d: 0 };
   };
   view.onpointermove = (e) => {
@@ -1845,6 +2192,7 @@ function main() {
     if (!m || m.id !== e.pointerId || panel) return;
     let dx = e.clientX - m.x,
       dy = e.clientY - m.y;
+    lookUntil = t + 1.6;
     cam += dx * 0.0058;
     pitch = clamp(pitch + dy * 0.004, -0.12, 0.87);
     m.x = e.clientX;
@@ -1852,10 +2200,22 @@ function main() {
     m.d += Math.abs(dx) + Math.abs(dy);
   };
   view.onpointerup = (e) => {
+    if (e.button === 2) aimHeld = false;
     if (!panel && pauseMouse?.d < 5 && e.button === 0 && e.pointerType !== "touch") magic(0);
     pauseMouse = null;
   };
-  view.onpointercancel = () => (pauseMouse = null);
+  // Pointer events only report the first mouse button of a chord.
+  view.addEventListener("mousedown", (e) => {
+    if (e.button === 2) aimHeld = true;
+    if (e.button === 0 && aimHeld && !panel) magic(0);
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 2) aimHeld = false;
+  });
+  view.onpointercancel = () => {
+    pauseMouse = null;
+    aimHeld = false;
+  };
   view.oncontextmenu = (e) => e.preventDefault();
   view.onwheel = (e) => {
     zoom = clamp(zoom + e.deltaY * 0.0011, 0.64, 1.68);
@@ -1921,6 +2281,8 @@ function main() {
   window.addEventListener("blur", () => {
     Object.keys(keys).forEach((k) => (keys[k] = false));
     pauseMouse = null;
+    aimHeld = false;
+    touchBrake = false;
     if (started && !panel) menu();
     persist();
   });
@@ -1979,16 +2341,60 @@ function main() {
     }),
   );
   scene.add(fireflies);
+  const poofs = Array.from({ length: 24 }, () => {
+    let o = new T.Sprite(
+      new T.SpriteMaterial({
+        map: maps.glow,
+        color: 0xdfbe93,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+      }),
+    );
+    scene.add(o);
+    o.visible = false;
+    return { o, born: -10 };
+  });
+  let grain = 0;
+  function dust(q, s) {
+    for (let i = 0; i < 5; i++) {
+      const n = poofs[grain++ % poofs.length];
+      n.born = t;
+      n.size = s;
+      n.o.visible = true;
+      n.o.position.set(q.x + sin(grain * 3.1) * s * 0.36, 0.08, q.z + cos(grain * 3.1) * s * 0.36);
+      n.dx = sin(grain * 2.39) * s;
+      n.dz = cos(grain * 2.39) * s;
+    }
+  }
   function effects(dt) {
+    for (const n of poofs) {
+      const o = n.o;
+      if (!o.visible) continue;
+      const u = (t - n.born) / 0.52;
+      if (u > 1) {
+        o.visible = false;
+        continue;
+      }
+      o.position.x += n.dx * dt;
+      o.position.z += n.dz * dt;
+      o.position.y += dt * 0.78 * n.size;
+      o.material.opacity = 0.61 * (1 - u) ** 2;
+      o.scale.setScalar(n.size * (1 + u * 2.8));
+    }
     for (let j = fx.length - 1; j >= 0; j--) {
       let f = fx[j],
         u = (t - f.born) / f.span;
       if (u > 1) {
         scene.remove(f.g);
-        f.g.traverse((m) => m.geometry?.dispose());
+        f.g.traverse((m) => {
+          if (m.isSprite) m.material.dispose();
+          else if (!f.update) m.geometry?.dispose();
+        });
         fx.splice(j, 1);
         continue;
       }
+      f.update?.(u);
       if (f.size) {
         f.g.scale.setScalar(0.32 + u * f.size);
         f.g.position.y = 0.12 + u * 0.36;
@@ -2030,7 +2436,31 @@ function main() {
   };
   let lastMap = -1,
     active = null;
+  const footHelp = $("help").innerHTML;
+  let driving = false;
   function hud() {
+    if (driving !== !!ride) {
+      driving = !!ride;
+      $("help").innerHTML = ride
+        ? "<div><kbd>W</kbd> Losfahren &nbsp; <kbd>A D</kbd> Lenken</div><div><kbd>S</kbd> Zurück &nbsp; <kbd>Leertaste</kbd> Bremse</div>"
+        : footHelp;
+      $("hop").textContent = ride ? "■" : "↑";
+      $("hop").ariaLabel = ride ? "Bremsen" : "Springen";
+      $("target").hidden = !!ride;
+    }
+    $("hud").classList.toggle("boarding", !!action?.occupied);
+    const btn = $("target");
+    if (btn.getAttribute("aria-pressed") !== String(aimHeld))
+      btn.setAttribute("aria-pressed", String(aimHeld));
+    const mark = $("aim");
+    if (!focus) mark.hidden = true;
+    if (focus) {
+      const pos = new T.Vector3(focus.x, 1.64, focus.z).project(camera);
+      mark.hidden = focus.stun > 0 || pos.z >= 1 || pos.z <= -1;
+      mark.style.left = (pos.x + 1) * 50 + "%";
+      mark.style.top = (1 - pos.y) * 50 + "%";
+      mark.style.color = dist(focus) < (S.role ? 9 : 17) ? "#ffdb68" : "#fff";
+    }
     set("name", S.role ? "Mara" : "Kael");
     set("coins", S.coins.toLocaleString("de-DE"));
     set("level", level());
@@ -2087,13 +2517,13 @@ function main() {
       let path = target ? GPS.path(P, target) : [];
       sketch($("map"), base, P, cam, path, target, mapPins(), guards);
       active = list()[0];
-      let html = active ? "<kbd>E</kbd> " + active.str : "";
+      let html = braking ? "Abbremsen …" : active ? "<kbd>E</kbd> " + active.str : "";
       if ($("prompt").innerHTML !== html) $("prompt").innerHTML = html;
     }
     let pin = $("pin");
-    pin.hidden = !target;
+    pin.hidden = !target || !!action;
     gate.visible = !!job;
-    aura.visible = !!target && !job && dist(target) < 38;
+    aura.visible = !!target && !action && !job && dist(target) < 38;
     if (target) {
       if (aura.visible) aura.position.set(target.x, 0, target.z);
       let v = new T.Vector3(target.x, job ? 5 : 3.0, target.z).project(camera);
@@ -2121,6 +2551,8 @@ function main() {
   }
   function tick(dt) {
     t += dt;
+    feedback = Math.max(0, feedback - dt);
+    landing = Math.max(0, landing - dt);
     if (started) {
       S.clock = (S.clock + dt / 36) % 24;
     }
@@ -2135,7 +2567,7 @@ function main() {
     danger(dt);
     events(dt);
     effects(dt);
-    cameraStep();
+    cameraStep(dt);
     hud();
     music();
     if (started && t > saveAt) {
@@ -2176,7 +2608,11 @@ function main() {
       tele(q) {
         P.x = q.x;
         P.z = q.z;
-        vel = 0;
+        resetMotion();
+        if (ride) {
+          ride.x = q.x;
+          ride.z = q.z;
+        }
       },
       status: () => ({
         t,
@@ -2184,12 +2620,18 @@ function main() {
         panel,
         wanted,
         ride: ride?.id,
+        action: action?.elapsed,
+        focus: focus ? guards.indexOf(focus) : -1,
+        speed: motion.speed,
+        cam,
         walk,
         prompt: list()[0]?.str,
         tri: R.info.render.triangles,
         calls: R.info.render.calls,
       }),
       tick,
+      action: () => action,
+      motion: () => motion,
       interact,
       mount,
       dismount,
