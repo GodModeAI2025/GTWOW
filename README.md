@@ -2,6 +2,8 @@
 
 Kael und Mara wollen eine Zollkutsche ausrauben. Statt Gold finden sie Steuerbescheide für längst Verstorbene. Und einen für jemanden, der morgen sterben soll.
 
+[**Spielszene als GIF** · 3,6 s](bilder/spiel.gif) · [Vorher und nachher](PROMPT.md#bildvergleich) · [Steuerung](PROMPT.md#bedienung) · [Architektur](docs/ARCHITEKTUR.md)
+
 ## [Direkt in Kronhafen spielen](https://godmodeai2025.github.io/GTWOW/)
 
 [![Kael vor der Kronfeste auf dem Goldmarkt](docs/Goldmarkt.jpg)](https://godmodeai2025.github.io/GTWOW/)

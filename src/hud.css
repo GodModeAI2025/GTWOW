@@ -35,7 +35,7 @@ body {
   font:
     500 18px Quest,
     system-ui;
-  touch-action: none;
+  touch-action: manipulation;
 }
 button {
   color: inherit;
@@ -66,6 +66,7 @@ button:focus-visible {
   height: 100%;
 }
 #view {
+  touch-action: none;
   display: block;
   cursor: grab;
 }
@@ -658,7 +659,7 @@ kbd {
   border-radius: 10px;
   padding: 32px;
   text-align: center;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   scrollbar-color: #b78a4f #171321;
 }
 #panel.wide {
@@ -767,6 +768,8 @@ hr {
   margin-top: 6px;
   text-align: left;
 }
+.slot span,
+#panel .record.touch,
 #touch {
   display: none;
 }
@@ -859,8 +862,80 @@ hr {
   #help {
     display: none;
   }
-  #touch {
+  #touch,
+  #panel .record.touch {
     display: block;
+  }
+  #touchHelp {
+    position: absolute;
+    top: min(30vh, 302px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(335px, 94vw);
+    padding: 8px;
+    border-radius: 6px;
+    background: #171622e8;
+    border: 1px solid #d3a462;
+    color: #ffebc5;
+    text-align: center;
+    font: 700 15px/1.25 Quest;
+  }
+  #panel button,
+  #prompt,
+  #target,
+  #hop,
+  #controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #panel h4 {
+    padding-inline: 38px;
+  }
+  #panel .x {
+    margin-top: 5px;
+  }
+  #prompt kbd,
+  .slot b,
+  #belt::before,
+  #belt::after {
+    display: none;
+  }
+  .slot span {
+    display: block;
+    position: absolute;
+    inset: auto 1px 1px;
+    background: #100b13de;
+    border-radius: 0 0 4px 4px;
+    text-shadow: 0 1px 2px #000;
+    font: 700 13px/1.15 Quest;
+  }
+  .slot:nth-child(6) {
+    margin-left: 0;
+  }
+  #act.ready {
+    color: #211517;
+    border-color: #ffe4a3;
+    background: linear-gradient(#ffe69a, #e59b41);
+  }
+  #hud button:active {
+    filter: brightness(1.38);
+    box-shadow: 0 0 0 2px #fff4bb;
+  }
+  #prompt {
+    bottom: 193px;
+    width: min(96vw, 390px);
+    padding: 7px 25px;
+  }
+  #controls {
+    gap: 7px;
+    transform: none;
+  }
+  #hud #belt {
+    --slot: clamp(44px, 8vw, 51px);
+    padding: 4px;
+    gap: 3px;
+    transform: translateX(-50%);
+    bottom: 8px;
   }
   #stick,
   #act,
@@ -889,14 +964,15 @@ hr {
     border-radius: 50%;
   }
   #act {
-    bottom: 91px;
-    right: 24px;
+    bottom: 81px;
+    right: 16px;
+    font: 700 16px Quest;
     width: 54px;
     height: 54px;
   }
   #target {
-    bottom: 138px;
-    right: 111px;
+    bottom: 137px;
+    right: 113px;
     font-size: 30px;
   }
   #target[aria-pressed="true"] {
@@ -905,18 +981,70 @@ hr {
     border-color: #ffdb68;
   }
   #hop {
-    bottom: 87px;
-    right: 90px;
+    bottom: 80px;
+    right: 83px;
   }
   #controls {
-    bottom: 160px;
-    right: 18px;
+    bottom: 142px;
+    right: 10px;
   }
   #tooltip {
     display: none !important;
   }
-  #belt {
-    bottom: 10px;
+}
+@media (pointer: coarse) and (max-width: 389px) {
+  /* Die Karte und das Auftragsbuch sind auch oben antippbar. */
+  #slot5,
+  #slot7 {
+    display: none;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #touchHelp {
+    left: 55%;
+    top: min(14vh, 70px);
+    width: clamp(180px, 100vw - 355px, 314px);
+    padding: 6px;
+    font-size: 14px;
+  }
+  #hud #prompt {
+    bottom: 76px;
+    left: calc(50% - 44px);
+    width: clamp(140px, 100vw - 335px, 415px);
+    min-width: 0;
+    padding: 6px 12px;
+    font-size: 15px;
+  }
+}
+@media (pointer: coarse) and (max-height: 370px) {
+  #compass {
+    transform: scale(0.49);
+  }
+  #quest {
+    top: 82px;
+  }
+  #hud #belt {
+    --slot: 44px;
+  }
+  #stick {
+    left: 11px;
+    bottom: 67px;
+  }
+  #target {
+    bottom: 71px;
+    right: 137px;
+  }
+  #controls {
+    bottom: 131px;
+  }
+  #act,
+  #hop {
+    bottom: 68px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pin b {
+    animation: none;
   }
 }
 @media (max-width: 480px) {

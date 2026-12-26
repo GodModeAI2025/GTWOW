@@ -82,15 +82,11 @@ function main() {
   R.shadowMap.type = T.PCFSoftShadowMap;
   let scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, innerWidth / innerHeight, 0.055, 520);
-  function resize() {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    R.setPixelRatio(Math.min(1.65, devicePixelRatio, 2200 / innerWidth));
-    R.setSize(innerWidth, innerHeight);
-  }
-  resize();
-  window.addEventListener("resize", resize);
-  let hemi = new T.HemisphereLight(0xfffaff, 0xd1bce9, 1.57),
+  const twilight = new T.Color(0x9cadff),
+    moon = new T.Color(0xa6c8ff),
+    mist = new T.Color(0x494e83);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let hemi = new T.HemisphereLight(0xfffaff, 0xb29b9c, 1.57),
     sun = new T.DirectionalLight(0xffe6bc, 2.14);
   scene.add(hemi, sun, sun.target);
   sun.castShadow = true;
@@ -956,7 +952,7 @@ function main() {
             {
               forward,
               side,
-              brake: braking || key("Space") || touchBrake,
+              brake: braking || key("Space") || brakeId !== null,
               dash: dash > 0,
               shoes: S.shoe,
               wagon: ride.wagon,
@@ -1113,6 +1109,7 @@ function main() {
     } else if (aiming) {
       pivot = local({ x: P.x, z: P.z, a: cam }, 0.79, 0);
     }
+    if (reduced.matches && !action) goalFov = aiming ? 49 : 54;
     const lag = action ? 9 : ride ? 8 : 13;
     lens.x = damp(lens.x, pivot.x, lag, dt);
     lens.z = damp(lens.z, pivot.z, lag, dt);
@@ -1125,10 +1122,14 @@ function main() {
     lens.angle = follow(lens.angle, heading, action ? 7.3 : aiming ? 19 : ride ? 9.5 : 23, dt);
     lens.tilt = damp(lens.tilt, tilt, 7.1, dt);
     lens.zoom = damp(lens.zoom, focusShot ? 1 : zoom, 11, dt);
-    lens.kick = damp(lens.kick, motion.bank * 0.061, 7.8, dt);
+    lens.kick = damp(lens.kick, reduced.matches ? 0 : motion.bank * 0.061, 7.8, dt);
     const yaw = lens.angle;
     const y =
-      1.36 + lens.lift + P.y * 0.55 - 0.08 * clamp(landing / 0.21, 0, 1) + sin(t * 82) * feedback * 0.18;
+      1.36 +
+      lens.lift +
+      P.y * 0.55 -
+      0.08 * clamp(landing / 0.21, 0, 1) +
+      (reduced.matches ? 0 : sin(t * 82) * feedback * 0.18);
     const mag = lens.back * lens.zoom * clamp(1.3 / camera.aspect, 1, 1.39);
     const vertical = focusShot ? 0.255 : Math.atan2(1.72, 6.99) + pitch - 0.091;
     const radius = (mag * cos(vertical)) / 0.971,
@@ -1150,7 +1151,7 @@ function main() {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     team[S.role].root.visible = !!action || a > 0.23;
-    sun.position.set(P.x + 26, 70, P.z + 41);
+    sun.position.set(P.x + 42, 60, P.z + 29);
     sun.target.position.set(P.x, 0, P.z - 7);
   }
 
@@ -1803,18 +1804,22 @@ function main() {
     panel = "";
     $("veil").hidden = true;
     $("tooltip").style.display = "none";
-    Object.keys(keys).forEach((k) => (keys[k] = false));
-    joystick.x = joystick.y = 0;
+    $("hud").inert = false;
+    if (parked) {
+      parked = false;
+      last = performance.now();
+      requestAnimationFrame(frame);
+    }
     persist();
   }
   function show(id, html, options = [], wide = false) {
     panel = id;
-    aimHeld = touchBrake = false;
-    pauseMouse = null;
+    resetInput();
+    $("hud").inert = true;
     $("veil").hidden = false;
     $("panel").className = wide ? "wide" : "";
     $("panel").innerHTML =
-      `<button class="x" id="exit" title="Schließen">×</button>${html}<div>${options.map(([txt], i) => `<button class="${i ? "" : "primary"}" id="opt${i}">${txt}</button>`).join("")}</div>`;
+      `<button class="x" id="exit" aria-label="Schließen" title="Schließen">×</button>${html}<div>${options.map(([txt], i) => `<button class="${i ? "" : "primary"}" id="opt${i}">${txt}</button>`).join("")}</div>`;
     $("exit").onclick = close;
     options.forEach(
       ([, handle], i) =>
@@ -1824,6 +1829,7 @@ function main() {
         }),
     );
     $("panel").scrollTop = 0;
+    $("panel").focus({ preventScroll: true });
   }
   function dialog(i, eyebrow, title, text, opts) {
     show(
@@ -1902,11 +1908,18 @@ function main() {
     };
   }
   function quality() {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
     R.shadowMap.enabled = S.quality > 0;
     R.setPixelRatio(
-      Math.min([1, 1.35, 2][S.quality], devicePixelRatio, [1450, 1900, 2650][S.quality] / innerWidth),
+      Math.min(
+        [1, 1.35, 2][S.quality],
+        devicePixelRatio,
+        [1450, 1900, 2650][S.quality] / Math.max(innerWidth, innerHeight),
+      ),
     );
     R.setSize(innerWidth, innerHeight);
+    if (panel) R.render(scene, camera);
   }
   window.addEventListener("resize", quality);
   quality();
@@ -1914,6 +1927,8 @@ function main() {
     show(
       "help",
       `<h4>Kronhafen</h4><h2>Steuerung</h2>
+ <div class="record touch"><b>Links ziehen</b> zum Laufen oder Lenken. Weiter ziehen zum Sprinten. Im Bild wischen zum Umsehen. <b>↑</b> springt, im Sattel hältst du <b>■</b> zum Bremsen.</div>
+ <div class="record touch"><b>Aktion</b> leuchtet in Reichweite. Tippe auf die Aktion oder direkt auf die Einblendung. <b>◎</b> erfasst eine Wache, <b>Magie</b> zaubert. Das Porträt wechselt die Figur. Karte und Auftrag kannst du direkt oben antippen.</div>
  <div class="record"><b>W A S D</b> bewegen · <b>S</b> rückwärts · <b>Shift</b> sprinten · <b>Leertaste</b> springen</div>
  <div class="record"><b>Rechte Maustaste oder F halten</b> Wache anvisieren. Mit A/D seitlich ausweichen, mit S zurückweichen und dabei mit 1 oder Linksklick zaubern. Eine goldene Markierung zeigt die Zauberreichweite an.</div>
  <div class="record"><b>Im Sattel und auf dem Wagen</b> Mit W beschleunigen, A/D lenken, S bremsen und zurücksetzen. Die Leertaste bremst bis zum Stand.</div>
@@ -1922,7 +1937,7 @@ function main() {
  <div class="record"><b>1 / Linksklick</b> Zauber · <b>2</b> Spurt · <b>3</b> Rauch · <b>4</b> Trank</div>
  <div class="record"><b>M</b> Stadtplan und Wegpunkt · <b>J</b> Auftragsbuch · <b>B</b> Handel · <b>T</b> Ton · <b>Esc</b> Pause</div>
  <div class="record"><b>Auf der Flucht</b> Geh außer Sicht, bis die Sterne erlöschen. Rauch tarnt dich kurz. Magie betäubt Wachen und Diebe.</div>
- <p class="small">Auf Touchscreens links steuern, rechts die Kamera ziehen. Tippe zum Anvisieren auf das Fadenkreuz. Im Dialog bestätigt Enter die erste Antwort.</p>`,
+ <p class="small">Mit Tab eine Antwort auswählen und mit Enter bestätigen. Ohne Auswahl bestätigt Enter die erste Antwort.</p>`,
       [["Weiterspielen", close]],
     );
   }
@@ -2116,6 +2131,7 @@ function main() {
     ["B", 10, "Beutel & Handel", "Tränke und Ausrüstung kaufen"],
     ["J", 11, "Auftragsbuch", "Geschichte, Nebenaufträge und Erfolge"],
   ];
+  const captions = ["Magie", "Spurt", "Rauch", "Trank", "Pferd", "Karte", "Kauf", "Buch"];
   const runs = [
     () => magic(0),
     () => magic(1),
@@ -2129,7 +2145,7 @@ function main() {
   $("belt").innerHTML = slots
     .map(
       ([key, i, name], j) =>
-        `<button class="slot" id="slot${j}" aria-label="${name}">${art(i)}<b>${key}</b>${j === 3 ? '<small id="pots"></small>' : ""}<em id="cd${j}"></em></button>`,
+        `<button class="slot" id="slot${j}" aria-label="${name}">${art(i)}<b>${key}</b><span>${captions[j]}</span>${j === 3 ? '<small id="pots"></small>' : ""}<em id="cd${j}"></em></button>`,
     )
     .join("");
   slots.forEach(([key, i, name, desc], j) => {
@@ -2161,18 +2177,24 @@ function main() {
   $("compass").onclick = openMap;
   $("prompt").onclick = interact;
   $("act").onclick = interact;
-  let touchBrake = false;
+  let brakeId = null,
+    padId = null;
   $("target").onclick = () => {
     if (!ride && !action) aimHeld = !aimHeld;
   };
   $("hop").onclick = jumpUp;
   $("hop").onpointerdown = (e) => {
-    if (ride) {
-      touchBrake = true;
+    if (ride && brakeId === null && e.button === 0) {
+      brakeId = e.pointerId;
       e.target.setPointerCapture(e.pointerId);
     }
   };
-  $("hop").onpointerup = $("hop").onpointercancel = () => (touchBrake = false);
+  $("hop").onpointerup =
+    $("hop").onpointercancel =
+    $("hop").onlostpointercapture =
+      (e) => {
+        if (e.pointerId === brakeId) brakeId = null;
+      };
   sound(true);
   $("sound").onclick = sound;
   let pauseMouse = null;
@@ -2182,7 +2204,8 @@ function main() {
   }
   window.addEventListener("pointerdown", begin, { capture: true });
   view.onpointerdown = (e) => {
-    if (panel) return;
+    if (panel || pauseMouse || (e.button !== 0 && e.button !== 2)) return;
+    $("touchHelp").hidden = true;
     view.setPointerCapture(e.pointerId);
     if (e.button === 2) aimHeld = true;
     pauseMouse = { x: e.clientX, y: e.clientY, id: e.pointerId, d: 0 };
@@ -2200,6 +2223,7 @@ function main() {
     m.d += Math.abs(dx) + Math.abs(dy);
   };
   view.onpointerup = (e) => {
+    if (e.pointerId !== pauseMouse?.id) return;
     if (e.button === 2) aimHeld = false;
     if (!panel && pauseMouse?.d < 5 && e.button === 0 && e.pointerType !== "touch") magic(0);
     pauseMouse = null;
@@ -2212,7 +2236,8 @@ function main() {
   window.addEventListener("mouseup", (e) => {
     if (e.button === 2) aimHeld = false;
   });
-  view.onpointercancel = () => {
+  view.onpointercancel = view.onlostpointercapture = (e) => {
+    if (e.pointerId !== pauseMouse?.id) return;
     pauseMouse = null;
     aimHeld = false;
   };
@@ -2223,26 +2248,51 @@ function main() {
   let stick = $("stick");
   function pad(e) {
     let b = stick.getBoundingClientRect();
-    joystick.x = clamp((e.clientX - b.left - 47) / 38, -1, 1);
-    joystick.y = clamp((b.top + 47 - e.clientY) / 38, -1, 1);
+    const x = e.clientX - b.left - b.width / 2,
+      y = b.top + b.height / 2 - e.clientY;
+    const radius = Math.max(b.width * 0.4, Math.hypot(x, y));
+    joystick.x = x / radius;
+    joystick.y = y / radius;
     stick.querySelector("i").style.transform =
       "translate(" + joystick.x * 25 + "px," + -joystick.y * 25 + "px)";
   }
   stick.onpointerdown = (e) => {
+    if (padId !== null || e.button !== 0) return;
+    $("touchHelp").hidden = true;
+    padId = e.pointerId;
     stick.setPointerCapture(e.pointerId);
     pad(e);
   };
   stick.onpointermove = (e) => {
-    if (stick.hasPointerCapture(e.pointerId)) pad(e);
+    if (e.pointerId === padId) pad(e);
   };
-  stick.onpointerup = stick.onpointercancel = () => {
+  function stopPad() {
+    padId = null;
     joystick.x = joystick.y = 0;
     stick.querySelector("i").style.transform = "";
-  };
+  }
+  stick.onpointerup =
+    stick.onpointercancel =
+    stick.onlostpointercapture =
+      (e) => {
+        if (e.pointerId === padId) stopPad();
+      };
+  function resetInput() {
+    Object.keys(keys).forEach((k) => (keys[k] = false));
+    pauseMouse = null;
+    aimHeld = false;
+    brakeId = null;
+    stopPad();
+  }
   window.onkeydown = (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     let k = e.code;
+    $("touchHelp").hidden = true;
     begin();
+    if (panel && e.target instanceof HTMLButtonElement && (k === "Enter" || k === "Space")) {
+      if (e.repeat) e.preventDefault();
+      return;
+    }
     if (["Space", "ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight", "Enter", "Escape"].includes(k))
       e.preventDefault();
     if (e.repeat) return;
@@ -2279,10 +2329,7 @@ function main() {
   };
   window.onkeyup = (e) => (keys[e.code] = false);
   window.addEventListener("blur", () => {
-    Object.keys(keys).forEach((k) => (keys[k] = false));
-    pauseMouse = null;
-    aimHeld = false;
-    touchBrake = false;
+    resetInput();
     if (started && !panel) menu();
     persist();
   });
@@ -2407,18 +2454,18 @@ function main() {
       if (nearest[i]) {
         v.position.copy(nearest[i]);
         v.intensity =
-          (1.24 + night * 18) * clamp(1.7 - dist(v.position) / 8, 0, 1) * (0.94 + 0.047 * sin(t * 7 + i));
+          (1.34 + night * 24) * clamp(1.7 - dist(v.position) / 8, 0, 1) * (0.94 + 0.047 * sin(t * 7 + i));
       }
     });
     breeze.value = t;
     dragon(t);
     weather(t, P, night);
-    hemi.intensity = 1.5 - night * 0.49;
-    sun.intensity = 2.5 - night * 1.83;
-    hemi.color.set(0xf6faff).lerp(new T.Color(0x9eaafa), night);
-    sun.color.set(0xffe3b2).lerp(new T.Color(0xf19c6e), night);
-    scene.fog.color.set(0xffe9cf).lerp(new T.Color(0x42416a), night);
-    scene.fog.density = 0.006 + night * 0.0017;
+    hemi.intensity = 1.48 - night * 0.43;
+    sun.intensity = 2.62 - night * 1.7;
+    hemi.color.set(0xe5f2ff).lerp(twilight, night);
+    sun.color.set(0xffe7bf).lerp(moon, night);
+    scene.fog.color.set(0xffeed9).lerp(mist, night);
+    scene.fog.density = 0.0056 + night * 0.0028;
     fireflies.position.set(P.x, 2 + sin(t * 0.28), P.z);
     fireflies.rotation.y = t * 0.048;
     $("effect").style.boxShadow =
@@ -2518,6 +2565,7 @@ function main() {
       sketch($("map"), base, P, cam, path, target, mapPins(), guards);
       active = list()[0];
       let html = braking ? "Abbremsen …" : active ? "<kbd>E</kbd> " + active.str : "";
+      $("act").classList.toggle("ready", !!active && !braking);
       if ($("prompt").innerHTML !== html) $("prompt").innerHTML = html;
     }
     let pin = $("pin");
@@ -2575,16 +2623,19 @@ function main() {
       saveAt = t + 3;
     }
   }
-  let last = performance.now(),
+  let parked = false,
+    last = performance.now(),
     frames = 0;
   function frame(now) {
     let dt = clamp((now - last) * 0.001, 0.001, 0.079);
     last = now;
-    if (!panel) {
-      tick(dt);
-      R.render(scene, camera);
-      frames++;
+    if (panel) {
+      parked = true;
+      return;
     }
+    tick(dt);
+    R.render(scene, camera);
+    frames++;
     requestAnimationFrame(frame);
   }
   if (DEV)

@@ -206,7 +206,15 @@ export function mat(color, key = "") {
     let m =
       key === "lit" || key === "shade"
         ? new T.MeshBasicMaterial({ color })
-        : new T.MeshLambertMaterial({ color });
+        : key === "pave" || key === "cape"
+          ? new T.MeshPhongMaterial({
+              color,
+              bumpMap: maps[key],
+              bumpScale: key === "pave" ? 0.045 : 0.008,
+              specular: key === "pave" ? 0x594e48 : 0x3e382b,
+              shininess: key === "pave" ? 13 : 21,
+            })
+          : new T.MeshLambertMaterial({ color });
     if (maps[key]) m.map = maps[key];
     if (key === "shade") {
       m.transparent = true;

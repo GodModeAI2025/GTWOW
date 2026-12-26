@@ -637,14 +637,28 @@ export function sky(scene) {
     side: T.BackSide,
     depthWrite: false,
     uniforms: {
+      night: { value: 0 },
       top: { value: new T.Color(0x1571cc) },
       low: { value: new T.Color(0xffebcc) },
       mid: { value: new T.Color(0x68cefc) },
     },
     vertexShader:
       "varying vec3 dir;void main(){ dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: `varying vec3 dir;uniform vec3 top,mid,low;
- void main(){vec3 v=normalize(dir);float h=max(0.,v.y);vec3 c=mix(low,mid,smoothstep(0.,.20,h));c=mix(c,top,smoothstep(.15,.63,h));gl_FragColor=vec4(c,1.);
+    fragmentShader: `varying vec3 dir;uniform vec3 top,mid,low;uniform float night;
+ void main(){
+   vec3 v=normalize(dir);
+   float h=max(0.,v.y);
+   vec3 c=mix(low,mid,smoothstep(0.,.22,h));
+   c=mix(c,top,smoothstep(.15,.63,h));
+   float halo=max(0.,dot(v,normalize(vec3(.7,1.,.6))));
+   c+=mix(vec3(1.,.65,.24),vec3(.42,.69,1.),night)*(pow(halo,16.)*.45+smoothstep(.9988,.9991,halo));
+   if(night>0. && h>.12) {
+     vec3 cell=v*47.;
+     float star=fract(sin(dot(floor(cell),vec3(3.1,7.9,11.3)))*1452.36);
+     float d=length(fract(cell)-.5);
+     c+=night*smoothstep(.12,.34,h)*step(.66,star)*(1.-smoothstep(.025,.135,d))*.84;
+   }
+   gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
  }`,
   });
@@ -695,6 +709,11 @@ export function sky(scene) {
     }
     birds.push({ b, w });
   }
+  const palette = [
+    ["top", new T.Color(0x1263bd), new T.Color(0x080c2a)],
+    ["mid", new T.Color(0x49bdfb), new T.Color(0x28366b)],
+    ["low", new T.Color(0xffe6bf), new T.Color(0x9a6689)],
+  ];
   return (t, p, night) => {
     dome.position.set(p.x, 0, p.z);
     clouds.rotation.y = t * 0.002;
@@ -707,11 +726,7 @@ export function sky(scene) {
       w[0].rotation.z = 0.22 + sin(i + 5 * t) * 0.48;
       w[1].rotation.z = -w[0].rotation.z;
     }
-    for (let [k, d, v] of [
-      ["top", 0x1263bd, 0x0b0b2f],
-      ["mid", 0x49bdfb, 0x35336e],
-      ["low", 0xffe6bf, 0xc2707d],
-    ])
-      skyMat.uniforms[k].value.set(d).lerp(new T.Color(v), night);
+    skyMat.uniforms.night.value = night;
+    for (const [k, day, dusk] of palette) skyMat.uniforms[k].value.copy(day).lerp(dusk, night);
   };
 }

@@ -144,6 +144,44 @@ const assert = require("node:assert/strict");
     await p.waitForFunction(() => window.test, null, { polling: 50 });
     const loaded = await step(2);
     assert(loaded.owned && loaded.ride === 17 && !loaded.visible);
+    await p.keyboard.press("Escape");
+    await p.focus("#helpMenu");
+    await p.keyboard.press("Enter");
+    assert.equal((await step(0)).panel, "help");
+    await p.keyboard.press("Escape");
+    assert.equal((await step(0)).panel, "");
+    assert.equal(await p.locator("#hud").evaluate((el) => el.inert), false);
+    const phone = await b.newPage({
+      viewport: { width: 568, height: 320 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await phone.goto("file://" + path.resolve("preview.html"));
+    await phone.waitForFunction(() => window.test);
+    const touch = await phone.context().newCDPSession(phone);
+    const pad = await phone.locator("#stick").boundingBox();
+    const walk = { id: 1, x: pad.x + pad.width / 2, y: pad.y + 14 };
+    const drag = { id: 2, x: 415, y: 173 };
+    const send = (type, ...touchPoints) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const cam = await phone.evaluate(() => test.status().cam);
+    await send("touchStart", walk);
+    await send("touchStart", walk, drag);
+    await send("touchMove", walk, { ...drag, x: 331 });
+    assert(Math.abs((await phone.evaluate(() => test.status().cam)) - cam) > 0.1);
+    await send("touchCancel");
+    assert.equal(await phone.locator("#stick i").evaluate((el) => el.style.transform), "");
+    assert.deepEqual(
+      await phone.locator("#hud button:visible").evaluateAll((buttons) =>
+        buttons
+          .filter((el) => {
+            const { width, height } = el.getBoundingClientRect();
+            return width < 44 || height < 44;
+          })
+          .map((el) => el.id),
+      ),
+      [],
+    );
+    await phone.close();
     assert.deepEqual(errors, []);
     console.log("Takeover, gait, steering, axle, brakes, reverse, dismount, remount and reload passed");
   } finally {
