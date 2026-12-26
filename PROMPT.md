@@ -16,6 +16,8 @@ Licht auf dem Pflaster, Gewebestruktur am Umhang und ein eigener Dämmerungsverl
 
 ## Wiederholbare Prüfung
 
+Prüfe auch das Querformat mit der Safari-Leiste und dem Displayausschnitt auf beiden Seiten. In einem sehr flachen Touchfenster bis 286 Pixel Höhe steht der Kompass etwas höher und kleiner. Ton und Pause bleiben direkt erreichbar. Prüfe bei 734 × 283 Pixeln mit 20 Pixeln unterem Schutzrand auch den Sprung, das Auftragsbuch und den Steuerknüppel. Vor dem Brückenrennen kann der Taschendieb die erste Aktion belegen. Prüfe deshalb, ob die angebotene Aktion wirklich das Rennen startet.
+
 Vom Markt zu Mara gehen, die erste Aufgabe annehmen und die Kutsche abliefern. Beim Laufen mit einem zweiten Finger umsehen und beide Kontakte abbrechen. Danach das Brückenrennen fahren.
 
 Mit eingerichteter Testumgebung laufen `npm run build`, `npm test`. Die [Architektur](docs/ARCHITEKTUR.md) nennt die verwendeten Bausteine und die Grenzen der Prüfung.

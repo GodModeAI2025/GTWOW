@@ -181,6 +181,17 @@ const assert = require("node:assert/strict");
       ),
       [],
     );
+    await touch.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 20 } });
+    await phone.setViewportSize({ width: 734, height: 283 });
+    const bounds = await phone.evaluate(() => {
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      return [
+        box("quest").bottom <= box("stick").top,
+        box("compass").bottom <= box("pause").top,
+        box("slot0").bottom <= innerHeight - 20,
+      ];
+    });
+    assert.deepEqual(bounds, [true, true, true], "Quest, Kompass und Tasten müssen frei bleiben");
     await phone.close();
     assert.deepEqual(errors, []);
     console.log("Takeover, gait, steering, axle, brakes, reverse, dismount, remount and reload passed");

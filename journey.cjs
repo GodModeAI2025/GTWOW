@@ -126,8 +126,13 @@ const { chromium } = require("playwright"),
     await key("Enter");
     await travel(-39, 41, "foot");
     await key("e");
+    // A passing thief can take priority over the race while the player is on foot.
+    if (await p.evaluate(() => !test.status().panel && test.status().prompt === "Brückenrennen"))
+      await key("e");
+    assert.equal(await p.textContent("#opt0"), "Rennen starten");
     await key("Enter");
     await settled();
+    assert.equal(await p.evaluate(() => test.job()?.i), 0);
     console.log("race", await status());
     for (const [x, z] of [
       [-42, 0],

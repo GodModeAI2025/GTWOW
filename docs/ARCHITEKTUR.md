@@ -2,6 +2,8 @@
 
 ## Grafik und Steuerung · 26. Dezember 2026
 
+In einem sehr flachen Touchfenster bis 286 Pixel Höhe steht der Kompass etwas höher und kleiner. Ton und Pause bleiben direkt erreichbar. Der Schutzrand am unteren Bildschirmrand gilt für alle Tasten der Aktionsleiste. Unter 316 Pixeln Höhe rückt der Steuerknüppel nach unten, damit der Text des Auftrags lesbar bleibt.
+
 Three.js teilt sich die vorhandenen Texturen für Farbe und Relief. Die Kamera und der linke Steuerkreis haben eigene Kontaktkennungen. Das Spielfeld empfängt Spielgesten, im Menü bleiben Scrollen und Zoomen möglich.
 
 Laufen und Blickrichtung brauchen getrennte Finger. Die Aktion leuchtet in Reichweite eines Ziels auf. Der Verlust des Fensterfokus setzt das Steuerkreuz zurück.

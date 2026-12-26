@@ -935,7 +935,7 @@ hr {
     padding: 4px;
     gap: 3px;
     transform: translateX(-50%);
-    bottom: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom) - 5px);
   }
   #stick,
   #act,
@@ -992,7 +992,8 @@ hr {
     display: none !important;
   }
 }
-@media (pointer: coarse) and (max-width: 389px) {
+@media (pointer: coarse) and (max-width: 389px),
+  (pointer: coarse) and (max-width: 600px) and (max-height: 315px) {
   /* Die Karte und das Auftragsbuch sind auch oben antippbar. */
   #slot5,
   #slot7 {
@@ -1040,6 +1041,33 @@ hr {
   #act,
   #hop {
     bottom: 68px;
+  }
+}
+@media (pointer: coarse) and (max-width: 340px) {
+  #compass {
+    transform: scale(0.52);
+  }
+}
+@media (pointer: coarse) and (max-height: 315px) {
+  #stick {
+    bottom: max(20px, env(safe-area-inset-bottom));
+    transform: scale(0.85);
+    transform-origin: bottom left;
+  }
+}
+@media (pointer: coarse) and (max-height: 286px) {
+  #quest {
+    padding-block: 4px;
+  }
+  #compass {
+    top: 8px;
+    transform: scale(0.38);
+  }
+}
+@media (pointer: coarse) and (max-height: 256px) {
+  #compass {
+    top: 4px;
+    transform: scale(0.3);
   }
 }
 @media (prefers-reduced-motion: reduce) {
